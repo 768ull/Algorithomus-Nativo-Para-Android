@@ -153,13 +153,18 @@ jobs:
                   "assets/site/apps/tetris/index.html",
                   "assets/site/apps/cobrinha/index.html",
                   "assets/site/apps/sem-nome/index.html",
+                  "media-index.json",
+                  "config/resource-manifest.json",
+                  "offline/index.html",
               ]
               missing = [item for item in required if item not in names]
               if missing:
                   raise SystemExit("Arquivos obrigatórios ausentes no APK: " + ", ".join(missing))
               if "classes.dex" not in names:
                   raise SystemExit("classes.dex ausente.")
-              print(f"APK validado: {len(names)} entradas; todos os nove WebApps e a página principal estão incluídos.")
+              if not any(n.startswith("media/") for n in names):
+                  raise SystemExit("A biblioteca de mídia original não foi empacotada.")
+              print(f"APK validado: {len(names)} entradas; página principal, nove WebApps, manifestos, fallback e biblioteca de mídia incluídos.")
           PY
           cp "$APK" "Algorithomus-Nativo-Android-Test-0.1.0.apk"
           sha256sum "Algorithomus-Nativo-Android-Test-0.1.0.apk" > "Algorithomus-Nativo-Android-Test-0.1.0.apk.sha256"
