@@ -43,7 +43,15 @@ def main():
     adb("install","-r",str(args.apk),timeout=180)
     adb("shell","am","force-stop",PACKAGE,check=False)
     adb("logcat","-c")
-    adb("shell","am","start","-W","-n",f"{PACKAGE}/.MainActivity",timeout=60)
+    # The APK applicationId is intentionally different from the Android namespace.
+    # Resolve and launch the declared launcher Activity instead of assuming
+    # that the Activity class lives under the applicationId.
+    _, resolved = adb("shell", "cmd", "package", "resolve-activity", "--brief", PACKAGE)
+    component = next((line.strip() for line in resolved.splitlines()
+                      if "/" in line and not line.startswith("priority=")), "")
+    if not component:
+        raise RuntimeError(f"Não foi possível resolver a Activity inicial de {PACKAGE}:\\n{resolved}")
+    adb("shell", "am", "start", "-W", "-n", component, timeout=60)
     wait_activity("MainActivity",40)
     time.sleep(3)
 
