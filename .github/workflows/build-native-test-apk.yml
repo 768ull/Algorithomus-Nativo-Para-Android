@@ -112,14 +112,14 @@ jobs:
           # otherwise exits immediately when the action falls back to -accel off.
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 35
+          api-level: 29
           target: google_apis
           arch: x86_64
-          profile: pixel_5
+          profile: pixel_2
           cores: 2
           ram-size: 3072M
           heap-size: 384M
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
           disable-animations: true
           script: python3 tools/smoke_test_native_app.py --apk app/build/outputs/apk/debug/app-debug.apk --output-dir build-reports/emulator-smoke
