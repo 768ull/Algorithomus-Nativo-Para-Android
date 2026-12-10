@@ -1,0 +1,54 @@
+name: Audit native Android source materials
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/audit_source_materials.py"
+      - ".github/workflows/audit-source-materials.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: algorithomus-native-source-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout complete repository
+        uses: actions/checkout@v4
+      - name: Install system inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xz-utils e2fsprogs p7zip-full poppler-utils file android-sdk-libsparse-utils
+          command -v xz
+          command -v debugfs
+          command -v pdfinfo
+          command -v simg2img || true
+      - name: Download every release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/algorithomus-release"
+          gh release download Algorithomus --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/algorithomus-release"
+          find "$RUNNER_TEMP/algorithomus-release" -maxdepth 1 -type f -printf '%f\t%s bytes\n' | sort
+      - name: Inspect all repository and release materials
+        run: |
+          python3 tools/audit_source_materials.py --repo "$GITHUB_WORKSPACE" --release-dir "$RUNNER_TEMP/algorithomus-release" --output "$RUNNER_TEMP/source-audit"
+          mkdir -p audit-artifact
+          cp "$RUNNER_TEMP/source-audit/AUDITORIA.txt" audit-artifact/
+          cp "$RUNNER_TEMP/source-audit/AUDITORIA.json" audit-artifact/
+          [ ! -d "$RUNNER_TEMP/source-audit/archives" ] || cp -a "$RUNNER_TEMP/source-audit/archives" audit-artifact/
+          [ ! -d "$RUNNER_TEMP/source-audit/mhtml" ] || cp -a "$RUNNER_TEMP/source-audit/mhtml" audit-artifact/
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Algorithomus-Nativo-Source-Audit
+          path: audit-artifact/
+          if-no-files-found: error
+          retention-days: 30
