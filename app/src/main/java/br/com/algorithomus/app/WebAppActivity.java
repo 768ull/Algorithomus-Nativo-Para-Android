@@ -218,7 +218,7 @@ public final class WebAppActivity extends Activity {
             path = path.replace('\\', '/');
             while (path.startsWith("/")) path = path.substring(1);
             if (path.isEmpty() || path.endsWith("/")) path += "index.html";
-            if (path.contains("..") || path.startsWith(".") || path.contains("\u0000")) {
+            if (path.contains("..") || path.startsWith(".") || path.indexOf(0) >= 0) {
                 return errorResponse();
             }
 
