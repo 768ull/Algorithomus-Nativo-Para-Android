@@ -37,6 +37,37 @@ jobs:
           mkdir -p "$RUNNER_TEMP/algorithomus-release"
           gh release download Algorithomus --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/algorithomus-release"
           find "$RUNNER_TEMP/algorithomus-release" -maxdepth 1 -type f -printf '%f\t%s bytes\n' | sort
+      - name: Download JADX decompiler
+        run: |
+          curl -fL --retry 3 --retry-delay 2 \
+            https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip \
+            -o "$RUNNER_TEMP/jadx.zip"
+          mkdir -p "$RUNNER_TEMP/jadx"
+          unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
+          test -x "$RUNNER_TEMP/jadx/bin/jadx"
+          "$RUNNER_TEMP/jadx/bin/jadx" --version
+
+      - name: Decompile the existing native APK package
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-decompiled"
+          "$RUNNER_TEMP/jadx/bin/jadx" \
+            --threads-count 2 \
+            --show-bad-code \
+            -d "$RUNNER_TEMP/native-decompiled" \
+            "$RUNNER_TEMP/algorithomus-release/New.Folder.zip"
+          echo "---- Decompiled package folders ----"
+          find "$RUNNER_TEMP/native-decompiled/sources" -maxdepth 5 -type d | head -100
+          echo "---- Decompiled app source files ----"
+          find "$RUNNER_TEMP/native-decompiled/sources" -type f | grep -E 'br/com/algorithomus|MainActivity|HybridWebViewClient' | head -100 || true
+          mkdir -p audit-artifact/decompiled
+          if [ -d "$RUNNER_TEMP/native-decompiled/sources/br/com/algorithomus" ]; then
+            cp -a "$RUNNER_TEMP/native-decompiled/sources/br/com/algorithomus" audit-artifact/decompiled/
+          fi
+          if [ -d "$RUNNER_TEMP/native-decompiled/resources" ]; then
+            cp -a "$RUNNER_TEMP/native-decompiled/resources" audit-artifact/decompiled/
+          fi
+          find "$RUNNER_TEMP/native-decompiled/sources" -type f | sed "s#^$RUNNER_TEMP/native-decompiled/sources/##" > audit-artifact/decompiled-source-inventory.txt
+
       - name: Inspect all repository and release materials
         run: |
           python3 tools/audit_source_materials.py --repo "$GITHUB_WORKSPACE" --release-dir "$RUNNER_TEMP/algorithomus-release" --output "$RUNNER_TEMP/source-audit"
