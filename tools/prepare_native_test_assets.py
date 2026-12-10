@@ -40,7 +40,13 @@ def safe_extract_site(archive: zipfile.ZipFile, destination: Path) -> int:
     count = 0
     for entry in names:
         rel = PurePosixPath(entry.filename[len(prefix):])
-        if not rel.parts or rel.is_absolute() or ".." in rel.parts:
+        # ZIPs commonly contain an explicit empty root-directory entry such as
+        # "assets/site/". It is safe and must not be confused with a traversal.
+        if not rel.parts:
+            if entry.is_dir():
+                continue
+            raise RuntimeError(f"Caminho de recurso vazio: {entry.filename}")
+        if rel.is_absolute() or ".." in rel.parts:
             raise RuntimeError(f"Caminho de recurso inseguro: {entry.filename}")
         target = (base / Path(*rel.parts)).resolve()
         if base not in target.parents:
