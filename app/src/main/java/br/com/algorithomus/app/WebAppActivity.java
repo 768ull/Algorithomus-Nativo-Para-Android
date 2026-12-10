@@ -213,7 +213,7 @@ public final class WebAppActivity extends Activity {
 
     private final class SitePathHandler implements WebViewAssetLoader.PathHandler {
         @Override
-        public WebResourceResponse shouldInterceptRequest(@NonNull String rawPath) {
+        public WebResourceResponse handle(@NonNull String rawPath) {
             String path = Uri.decode(rawPath == null ? "" : rawPath);
             path = path.replace('\\', '/');
             while (path.startsWith("/")) path = path.substring(1);
