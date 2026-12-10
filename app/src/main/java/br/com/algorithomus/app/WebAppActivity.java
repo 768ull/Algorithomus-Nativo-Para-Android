@@ -34,6 +34,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Iterator;
+import org.json.JSONObject;
 
 /**
  * The only screen in the native test APK that owns a WebView.
@@ -51,6 +53,7 @@ public final class WebAppActivity extends Activity {
     private WebView webView;
     private WebViewAssetLoader assetLoader;
     private AppInfo app;
+    private final Map<String, String> mediaAliases = new HashMap<>();
     private int localMode = LOCAL_MODE_NONE;
     private boolean destroyed;
 
@@ -67,6 +70,7 @@ public final class WebAppActivity extends Activity {
             return;
         }
 
+        loadMediaAliases();
         assetLoader = new WebViewAssetLoader.Builder()
             .setDomain(OFFICIAL_HOST)
             .addPathHandler("/", new SitePathHandler())
@@ -211,6 +215,54 @@ public final class WebAppActivity extends Activity {
         );
     }
 
+    private void loadMediaAliases() {
+        try (InputStream input = getAssets().open("media-index.json")) {
+            java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = input.read(buffer)) >= 0) output.write(buffer, 0, read);
+            JSONObject root = new JSONObject(output.toString("UTF-8"));
+            JSONObject aliases = root.optJSONObject("duplicateMediaAliases");
+            if (aliases == null) return;
+            Iterator<String> keys = aliases.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                String value = aliases.optString(key, "");
+                if (!key.contains("..") && !value.contains("..") &&
+                    (value.startsWith("site/") || value.startsWith("media/"))) {
+                    mediaAliases.put(key, value);
+                }
+            }
+        } catch (Exception ignored) {
+            mediaAliases.clear();
+        }
+    }
+
+    private boolean assetExists(String path) {
+        try (InputStream ignored = getAssets().open(path)) {
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private String resolveLocalAssetPath(String requestPath) {
+        String path = requestPath == null ? "" : requestPath;
+        String relativeMedia = null;
+        if (path.startsWith("assets/media/")) {
+            relativeMedia = path.substring("assets/media/".length());
+        } else if (path.startsWith("media/")) {
+            relativeMedia = path.substring("media/".length());
+        }
+        if (relativeMedia != null) {
+            String direct = "media/" + relativeMedia;
+            if (assetExists(direct)) return direct;
+            String alias = mediaAliases.get(relativeMedia);
+            if (alias != null) return alias;
+        }
+        return "site/" + path;
+    }
+
     private final class SitePathHandler implements WebViewAssetLoader.PathHandler {
         @Override
         public WebResourceResponse handle(@NonNull String rawPath) {
@@ -222,7 +274,7 @@ public final class WebAppActivity extends Activity {
                 return errorResponse();
             }
 
-            String assetPath = "site/" + path;
+            String assetPath = resolveLocalAssetPath(path);
             try {
                 InputStream stream = getAssets().open(assetPath);
                 String type = mimeFor(path);
