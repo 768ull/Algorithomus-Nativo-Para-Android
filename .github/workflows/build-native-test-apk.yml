@@ -89,6 +89,9 @@ jobs:
           fi
           grep -q 'new WebView' app/src/main/java/br/com/algorithomus/app/WebAppActivity.java
           grep -q 'WebViewAssetLoader' app/src/main/java/br/com/algorithomus/app/WebAppActivity.java
+          grep -q 'onRenderProcessGone' app/src/main/java/br/com/algorithomus/app/WebAppActivity.java
+          grep -q 'recoverRenderer(view, detail)' app/src/main/java/br/com/algorithomus/app/WebAppActivity.java
+          grep -q 'resolveLocalAssetPath' app/src/main/java/br/com/algorithomus/app/WebAppActivity.java
           grep -q 'ConnectivityManager' app/src/main/java/br/com/algorithomus/app/MainActivity.java
           grep -q 'BatteryManager' app/src/main/java/br/com/algorithomus/app/MainActivity.java
           grep -q 'android.permission.INTERNET' app/src/main/AndroidManifest.xml
