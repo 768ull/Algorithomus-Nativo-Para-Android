@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -19,6 +20,7 @@ import android.webkit.MimeTypeMap;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -51,7 +53,9 @@ public final class WebAppActivity extends Activity {
     private static final int LOCAL_MODE_FORCED = 1;
 
     private WebView webView;
+    private FrameLayout webViewHost;
     private WebViewAssetLoader assetLoader;
+    private int renderRestartAttempts = 0;
     private AppInfo app;
     private final Map<String, String> mediaAliases = new HashMap<>();
     private int localMode = LOCAL_MODE_NONE;
@@ -76,15 +80,29 @@ public final class WebAppActivity extends Activity {
             .addPathHandler("/", new SitePathHandler())
             .build();
 
-        webView = new WebView(this);
-        webView.setBackgroundColor(Color.BLACK);
-        webView.setVerticalScrollBarEnabled(false);
-        webView.setHorizontalScrollBarEnabled(false);
-        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        webView.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
-        webView.setHapticFeedbackEnabled(false);
+        webViewHost = new FrameLayout(this);
+        webViewHost.setBackgroundColor(Color.BLACK);
+        setContentView(webViewHost);
 
-        WebSettings settings = webView.getSettings();
+        // Keep the official URL as the page origin in both modes. When offline,
+        // WebViewAssetLoader serves the matching bundled file at that same origin.
+        // localStorage/cookies therefore survive online/offline transitions.
+        localMode = hasValidatedInternet() ? LOCAL_MODE_NONE : LOCAL_MODE_FORCED;
+        createWebViewAndLoad(officialUrl());
+    }
+
+    private void createWebViewAndLoad(String url) {
+        if (destroyed || webViewHost == null) return;
+
+        WebView created = new WebView(this);
+        created.setBackgroundColor(Color.BLACK);
+        created.setVerticalScrollBarEnabled(false);
+        created.setHorizontalScrollBarEnabled(false);
+        created.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        created.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        created.setHapticFeedbackEnabled(false);
+
+        WebSettings settings = created.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
@@ -104,17 +122,46 @@ public final class WebAppActivity extends Activity {
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
-        cookies.setAcceptThirdPartyCookies(webView, false);
+        cookies.setAcceptThirdPartyCookies(created, false);
 
-        webView.setWebChromeClient(new WebChromeClient());
-        webView.setWebViewClient(new AppWebViewClient());
-        setContentView(webView);
+        created.setWebChromeClient(new WebChromeClient());
+        created.setWebViewClient(new AppWebViewClient());
+        webViewHost.removeAllViews();
+        webViewHost.addView(created, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        webView = created;
+        created.loadUrl(url);
+    }
 
-        // Keep the official URL as the page origin in both modes. When offline,
-        // WebViewAssetLoader serves the matching bundled file at that same origin.
-        // localStorage/cookies therefore survive online/offline transitions.
+    private void recoverRenderer(WebView crashedView, RenderProcessGoneDetail detail) {
+        if (crashedView != webView) return;
+        if (renderRestartAttempts >= 2) {
+            Toast.makeText(this,
+                "O aplicativo interno encontrou um erro repetido ao abrir. Volte e tente novamente.",
+                Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+
+        renderRestartAttempts++;
+        String restoreUrl = officialUrl();
         localMode = hasValidatedInternet() ? LOCAL_MODE_NONE : LOCAL_MODE_FORCED;
-        webView.loadUrl(officialUrl());
+
+        try {
+            if (crashedView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) crashedView.getParent()).removeView(crashedView);
+            }
+            crashedView.stopLoading();
+            crashedView.setWebViewClient(null);
+            crashedView.setWebChromeClient(null);
+            crashedView.destroy();
+        } catch (Exception ignored) { }
+
+        webView = null;
+        if (!destroyed) {
+            Toast.makeText(this, "Reiniciando o aplicativo interno…", Toast.LENGTH_SHORT).show();
+            createWebViewAndLoad(restoreUrl);
+        }
     }
 
     private String officialUrl() {
@@ -191,7 +238,14 @@ public final class WebAppActivity extends Activity {
         @Override
         public void onPageFinished(WebView view, String url) {
             super.onPageFinished(view, url);
+            renderRestartAttempts = 0;
             applyImmersiveMode();
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            recoverRenderer(view, detail);
+            return true;
         }
     }
 
