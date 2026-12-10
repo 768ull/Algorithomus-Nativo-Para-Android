@@ -22,7 +22,11 @@ def wait_activity(expected, timeout=30):
     last=""
     while time.time()<deadline:
         _,last=adb("shell","dumpsys","activity","activities",check=False,timeout=15)
-        if expected in last:
+        resumed_lines = [
+            line for line in last.splitlines()
+            if "mResumedActivity" in line or "topResumedActivity" in line
+        ]
+        if any(expected in line for line in resumed_lines):
             return last
         time.sleep(1)
     raise TimeoutError(f"Activity {expected} não ficou em primeiro plano.\n{last[-5000:]}")
@@ -44,8 +48,6 @@ def main():
     time.sleep(3)
 
     before=args.output_dir/"01-native-home.png"
-    adb("exec-out","screencap","-p")
-    _,png=adb("exec-out","screencap","-p",timeout=30)
     # Run subprocess in binary mode for the actual screenshot.
     raw=subprocess.run(["adb","exec-out","screencap","-p"],stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True).stdout
     if not raw.startswith(b"\x89PNG\r\n\x1a\n"): raise RuntimeError("A captura inicial não é PNG.")
