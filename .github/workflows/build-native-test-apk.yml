@@ -6,6 +6,8 @@ on:
     paths:
       - "app/**"
       - "tools/prepare_native_test_assets.py"
+      - "tools/smoke_test_native_app.py"
+      - "docs/**"
       - ".github/workflows/build-native-test-apk.yml"
       - "settings.gradle.kts"
       - "build.gradle.kts"
@@ -99,6 +101,30 @@ jobs:
         run: |
           gradle --no-daemon clean assembleDebug
           test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Launch Android virtual device and test entering a WebApp
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          cores: 2
+          ram-size: 3072M
+          heap-size: 384M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+          disable-animations: true
+          script: python3 tools/smoke_test_native_app.py --apk app/build/outputs/apk/debug/app-debug.apk --output-dir build-reports/emulator-smoke
+
+      - name: Upload Android virtual screenshots and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Algorithomus-Nativo-Emulator-Smoke
+          path: build-reports/emulator-smoke/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Verify package identity, SDK and APK contents
         shell: bash
