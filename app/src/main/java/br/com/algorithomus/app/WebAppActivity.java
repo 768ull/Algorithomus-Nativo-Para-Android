@@ -1,0 +1,337 @@
+package br.com.algorithomus.app;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.CookieManager;
+import android.webkit.MimeTypeMap;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.webkit.WebViewAssetLoader;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The only screen in the native test APK that owns a WebView.
+ * Each WebAppActivity instance hosts one original application from assets/site/apps.
+ * The native launcher itself is a normal Android View hierarchy.
+ */
+public final class WebAppActivity extends Activity {
+    public static final String EXTRA_APP_ID = "br.com.algorithomus.nativo.test.APP_ID";
+
+    private static final String OFFICIAL_HOST = "algorithomus.com.br";
+    private static final String OFFICIAL_ORIGIN = "https://" + OFFICIAL_HOST;
+    private static final int LOCAL_MODE_NONE = 0;
+    private static final int LOCAL_MODE_FORCED = 1;
+
+    private WebView webView;
+    private WebViewAssetLoader assetLoader;
+    private AppInfo app;
+    private int localMode = LOCAL_MODE_NONE;
+    private boolean destroyed;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        applyImmersiveMode();
+
+        String appId = getIntent().getStringExtra(EXTRA_APP_ID);
+        app = AppInfo.find(appId);
+        if (app == null) {
+            Toast.makeText(this, "Este aplicativo não está disponível.", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+
+        assetLoader = new WebViewAssetLoader.Builder()
+            .setDomain(OFFICIAL_HOST)
+            .addPathHandler("/", new SitePathHandler())
+            .build();
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.BLACK);
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setHorizontalScrollBarEnabled(false);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        webView.setHapticFeedbackEnabled(false);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setSaveFormData(false);
+        settings.setGeolocationEnabled(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        if (Build.VERSION.SDK_INT >= 26) settings.setSafeBrowsingEnabled(true);
+
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(webView, false);
+
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebViewClient(new AppWebViewClient());
+        setContentView(webView);
+
+        // Keep the official URL as the page origin in both modes. When offline,
+        // WebViewAssetLoader serves the matching bundled file at that same origin.
+        // localStorage/cookies therefore survive online/offline transitions.
+        localMode = hasValidatedInternet() ? LOCAL_MODE_NONE : LOCAL_MODE_FORCED;
+        webView.loadUrl(officialUrl());
+    }
+
+    private String officialUrl() {
+        return OFFICIAL_ORIGIN + "/" + app.onlinePath;
+    }
+
+    private boolean hasValidatedInternet() {
+        ConnectivityManager manager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (manager == null) return false;
+        Network active = manager.getActiveNetwork();
+        if (active == null) return false;
+        NetworkCapabilities capabilities = manager.getNetworkCapabilities(active);
+        return capabilities != null
+            && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+    }
+
+    private void switchToLocalCopy(String reason) {
+        if (destroyed || webView == null || localMode == LOCAL_MODE_FORCED) return;
+        localMode = LOCAL_MODE_FORCED;
+        Toast.makeText(this, "Usando a cópia local de " + app.name + ".", Toast.LENGTH_SHORT).show();
+        webView.loadUrl(officialUrl());
+    }
+
+    private final class AppWebViewClient extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (isOfficialUrl(uri) && (localMode == LOCAL_MODE_FORCED || !hasValidatedInternet())) {
+                WebResourceResponse response = assetLoader.shouldInterceptRequest(uri);
+                if (response != null) return response;
+                return errorResponse();
+            }
+            return null;
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (isOfficialUrl(uri)) return false;
+
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+            if ("about".equals(scheme) || "blob".equals(scheme) || "data".equals(scheme)) return false;
+
+            try {
+                Intent external = new Intent(Intent.ACTION_VIEW, uri);
+                startActivity(external);
+            } catch (ActivityNotFoundException ignored) {
+                Toast.makeText(WebAppActivity.this, "Não há aplicativo para abrir este link.", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            super.onReceivedError(view, request, error);
+            if (request.isForMainFrame() && isOfficialUrl(request.getUrl()) && localMode == LOCAL_MODE_NONE) {
+                switchToLocalCopy("network");
+            } else if (request.isForMainFrame() && localMode == LOCAL_MODE_FORCED) {
+                Toast.makeText(WebAppActivity.this,
+                    "A cópia local deste aplicativo não está completa.", Toast.LENGTH_LONG).show();
+            }
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+            super.onReceivedHttpError(view, request, response);
+            if (request.isForMainFrame() && isOfficialUrl(request.getUrl())
+                && response.getStatusCode() >= 400 && localMode == LOCAL_MODE_NONE) {
+                switchToLocalCopy("http-" + response.getStatusCode());
+            }
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            applyImmersiveMode();
+        }
+    }
+
+    private boolean isOfficialUrl(Uri uri) {
+        if (uri == null || uri.getHost() == null) return false;
+        String host = uri.getHost();
+        return OFFICIAL_HOST.equalsIgnoreCase(host)
+            || ("www." + OFFICIAL_HOST).equalsIgnoreCase(host);
+    }
+
+    private WebResourceResponse errorResponse() {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Cache-Control", "no-store");
+        return new WebResourceResponse(
+            "text/plain",
+            "utf-8",
+            404,
+            "Not Found",
+            headers,
+            new ByteArrayInputStream("Arquivo local não encontrado".getBytes(java.nio.charset.StandardCharsets.UTF_8))
+        );
+    }
+
+    private final class SitePathHandler implements WebViewAssetLoader.PathHandler {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(@NonNull String rawPath) {
+            String path = Uri.decode(rawPath == null ? "" : rawPath);
+            path = path.replace('\\', '/');
+            while (path.startsWith("/")) path = path.substring(1);
+            if (path.isEmpty() || path.endsWith("/")) path += "index.html";
+            if (path.contains("..") || path.startsWith(".") || path.contains("\u0000")) {
+                return errorResponse();
+            }
+
+            String assetPath = "site/" + path;
+            try {
+                InputStream stream = getAssets().open(assetPath);
+                String type = mimeFor(path);
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Access-Control-Allow-Origin", OFFICIAL_ORIGIN);
+                headers.put("Cache-Control", "no-cache");
+                headers.put("X-Content-Type-Options", "nosniff");
+                return new WebResourceResponse(type, charsetFor(type), 200, "OK", headers, stream);
+            } catch (Exception ignored) {
+                return errorResponse();
+            }
+        }
+    }
+
+    private String mimeFor(String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".js")) return "application/javascript";
+        if (lower.endsWith(".mjs")) return "text/javascript";
+        if (lower.endsWith(".css")) return "text/css";
+        if (lower.endsWith(".json")) return "application/json";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".mp3")) return "audio/mpeg";
+        if (lower.endsWith(".ogg") || lower.endsWith(".oga")) return "audio/ogg";
+        if (lower.endsWith(".wav")) return "audio/wav";
+        if (lower.endsWith(".m4a")) return "audio/mp4";
+        if (lower.endsWith(".mp4")) return "video/mp4";
+        if (lower.endsWith(".webm")) return "video/webm";
+        if (lower.endsWith(".vtt")) return "text/vtt";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".woff")) return "font/woff";
+        if (lower.endsWith(".ttf")) return "font/ttf";
+        if (lower.endsWith(".otf")) return "font/otf";
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+            MimeTypeMap.getFileExtensionFromUrl(path)
+        ) == null ? "application/octet-stream" :
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(path));
+    }
+
+    private String charsetFor(String contentType) {
+        if (contentType.startsWith("text/") || contentType.contains("javascript")
+            || contentType.contains("json") || contentType.contains("svg")) return "utf-8";
+        return null;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.onResume();
+            webView.resumeTimers();
+        }
+        applyImmersiveMode();
+    }
+
+    @Override
+    protected void onPause() {
+        if (webView != null) {
+            webView.onPause();
+            webView.pauseTimers();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        destroyed = true;
+        if (webView != null) {
+            webView.stopLoading();
+            webView.setWebViewClient(null);
+            webView.setWebChromeClient(null);
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            finish();
+        }
+    }
+
+    private void applyImmersiveMode() {
+        Window window = getWindow();
+        if (window == null) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            window.getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            );
+        }
+    }
+}
