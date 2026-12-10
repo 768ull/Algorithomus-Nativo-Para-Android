@@ -1,0 +1,161 @@
+name: Build Algorithomus Native Android Test APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "tools/prepare_native_test_assets.py"
+      - ".github/workflows/build-native-test-apk.yml"
+      - "settings.gradle.kts"
+      - "build.gradle.kts"
+      - "gradle.properties"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: algorithomus-native-test-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Prepare original assets and build native test APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 15 build platform and tools
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses >/dev/null
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Download the original Algorithomus APK-base package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/algorithomus-source"
+          gh release download Algorithomus \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "New.Folder.zip" \
+            --dir "$RUNNER_TEMP/algorithomus-source"
+          test -s "$RUNNER_TEMP/algorithomus-source/New.Folder.zip"
+          ls -lh "$RUNNER_TEMP/algorithomus-source/New.Folder.zip"
+
+      - name: Prepare original WebApp assets and audit server routes
+        run: |
+          python3 tools/prepare_native_test_assets.py \
+            --source-zip "$RUNNER_TEMP/algorithomus-source/New.Folder.zip" \
+            --app-dir app \
+            --report build-reports/native-asset-preparation.json
+
+      - name: Verify the native/WebView separation
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Eq 'android\.webkit\.WebView|new WebView|WebViewAssetLoader' app/src/main/java/br/com/algorithomus/app/MainActivity.java; then
+            echo "::error::A tela inicial deve ser nativa e não pode conter WebView."
+            exit 1
+          fi
+          grep -q 'new WebView' app/src/main/java/br/com/algorithomus/app/WebAppActivity.java
+          grep -q 'WebViewAssetLoader' app/src/main/java/br/com/algorithomus/app/WebAppActivity.java
+          grep -q 'ConnectivityManager' app/src/main/java/br/com/algorithomus/app/MainActivity.java
+          grep -q 'BatteryManager' app/src/main/java/br/com/algorithomus/app/MainActivity.java
+          grep -q 'android.permission.INTERNET' app/src/main/AndroidManifest.xml
+          for app in calculadora configuracoes mensagens y galeria telefone tetris cobrinha sem-nome; do
+            test -s "app/src/main/assets/site/apps/$app/index.html"
+          done
+          echo "Separação validada: launcher nativo; WebView exclusivamente nos WebApps."
+
+      - name: Build the first native test APK
+        run: |
+          gradle --no-daemon clean assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Verify package identity, SDK and APK contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          mkdir -p build-reports
+          "$AAPT" dump badging "$APK" | tee build-reports/apk-badging.txt
+          grep -q "package: name='br.com.algorithomus.nativo.test'" build-reports/apk-badging.txt
+          "$APKSIGNER" verify --verbose "$APK"
+          python3 - <<'PY'
+          import zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          with zipfile.ZipFile(apk) as z:
+              names = set(z.namelist())
+              required = [
+                  "assets/site/index.html",
+                  "assets/site/apps/calculadora/index.html",
+                  "assets/site/apps/configuracoes/index.html",
+                  "assets/site/apps/mensagens/index.html",
+                  "assets/site/apps/y/index.html",
+                  "assets/site/apps/galeria/index.html",
+                  "assets/site/apps/telefone/index.html",
+                  "assets/site/apps/tetris/index.html",
+                  "assets/site/apps/cobrinha/index.html",
+                  "assets/site/apps/sem-nome/index.html",
+              ]
+              missing = [item for item in required if item not in names]
+              if missing:
+                  raise SystemExit("Arquivos obrigatórios ausentes no APK: " + ", ".join(missing))
+              if "classes.dex" not in names:
+                  raise SystemExit("classes.dex ausente.")
+              print(f"APK validado: {len(names)} entradas; todos os nove WebApps e a página principal estão incluídos.")
+          PY
+          cp "$APK" "Algorithomus-Nativo-Android-Test-0.1.0.apk"
+          sha256sum "Algorithomus-Nativo-Android-Test-0.1.0.apk" > "Algorithomus-Nativo-Android-Test-0.1.0.apk.sha256"
+
+      - name: Upload first test APK and preparation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Algorithomus-Nativo-Android-Test-0.1.0
+          path: |
+            Algorithomus-Nativo-Android-Test-0.1.0.apk
+            Algorithomus-Nativo-Android-Test-0.1.0.apk.sha256
+            build-reports/native-asset-preparation.json
+            build-reports/apk-badging.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish test APK as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="Nativo-Android-Test-0.1.0"
+          NOTES="Primeiro APK de teste do porte nativo Algorithomus.\n\n- Launcher e tela inicial construídos com Views nativas do Android.\n- WebView criado apenas ao abrir um dos nove aplicativos Web.\n- Usa ConnectivityManager e BatteryManager do Android do próprio telefone; não inclui uma ROM Android nem serviços do sistema embutidos no APK.\n- Tenta abrir cada WebApp no servidor oficial e usa a cópia local no mesmo domínio/origem quando a rede ou o servidor falhar.\n- Identificador separado: br.com.algorithomus.nativo.test. Pode ser instalado ao lado de outros APKs Algorithomus.\n- Build de teste/debug, ainda precisa de validação em telefone físico.\n\nO APK inclui os arquivos do diretório assets/site de New.Folder.zip. Itens listados como 404 no relatório antigo de espelho podem continuar indisponíveis quando estiver sem internet."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "Algorithomus-Nativo-Android-Test-0.1.0.apk" "Algorithomus-Nativo-Android-Test-0.1.0.apk.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Algorithomus Nativo para Android — Teste 0.1.0" --notes "$NOTES"
+          else
+            gh release create "$TAG" "Algorithomus-Nativo-Android-Test-0.1.0.apk" "Algorithomus-Nativo-Android-Test-0.1.0.apk.sha256" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Algorithomus Nativo para Android — Teste 0.1.0" \
+              --notes "$NOTES" \
+              --prerelease \
+              --target "${{ github.sha }}"
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets \
+            --jq '{url: .url, assets: [.assets[] | {name: .name, size: .size}]}'
