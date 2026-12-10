@@ -107,6 +107,10 @@ jobs:
 
       - name: Launch Android virtual device and test entering a WebApp
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub-hosted Linux runners may not expose KVM. The emulator
+          # otherwise exits immediately when the action falls back to -accel off.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           target: google_apis
