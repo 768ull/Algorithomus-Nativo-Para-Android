@@ -50,11 +50,16 @@ jobs:
       - name: Decompile the existing native APK package
         run: |
           mkdir -p "$RUNNER_TEMP/native-decompiled"
+          set +e
           "$RUNNER_TEMP/jadx/bin/jadx" \
             --threads-count 2 \
             --show-bad-code \
             -d "$RUNNER_TEMP/native-decompiled" \
             "$RUNNER_TEMP/algorithomus-release/New.Folder.zip"
+          JADX_EXIT=$?
+          set -e
+          echo "JADX exit=$JADX_EXIT (exit 3 may indicate partially decompiled third-party classes)"
+          test -d "$RUNNER_TEMP/native-decompiled/sources"
           echo "---- Decompiled package folders ----"
           find "$RUNNER_TEMP/native-decompiled/sources" -maxdepth 5 -type d | head -100
           echo "---- Decompiled app source files ----"
