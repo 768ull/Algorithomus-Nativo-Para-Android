@@ -161,7 +161,7 @@ jobs:
           retention-days: 30
 
   test:
-    name: Test WebApp on Android 10 emulator (software fallback)
+    name: Test WebApp on lightweight Android 10 emulator
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -194,6 +194,7 @@ jobs:
           force-avd-creation: true
           disable-linux-hw-accel: auto
           disable-animations: true
+          pre-emulator-launch-script: tools/configure_test_emulator.sh
           script: python3 tools/smoke_test_native_app.py --apk test-artifacts/Algorithomus-Nativo-Android-Test-0.1.0.apk --output-dir build-reports/emulator-smoke
 
       - name: Upload Android virtual screenshots and logcat
