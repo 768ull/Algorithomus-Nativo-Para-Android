@@ -42,7 +42,7 @@ def dismiss_immersive_cling(output_dir):
             label = node.attrib.get("text", "").strip().casefold()
             if label in {"got it", "entendi", "ok"}:
                 bounds = node.attrib.get("bounds", "")
-                match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
+                match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
                 if match:
                     x1, y1, x2, y2 = map(int, match.groups())
                     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
