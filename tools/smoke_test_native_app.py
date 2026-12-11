@@ -62,9 +62,8 @@ def main():
 
     adb("wait-for-device",timeout=120)
     adb("shell","am","force-stop",PACKAGE,check=False)
-    # The macOS emulator snapshot is reused, but builds may have different
-    # debug-signing keys. Uninstall the previous test APK before installing
-    # the freshly built APK so stale data/signatures never block the smoke test.
+    # Remove any previous test build before installing the fresh APK. This
+    # avoids stale package/signature conflicts on reused emulator images.
     adb("uninstall",PACKAGE,check=False,timeout=60)
     adb("install","-r",str(args.apk),timeout=180)
     adb("logcat","-c")
@@ -93,9 +92,12 @@ def main():
     root=ET.parse(args.output_dir/"hierarchy.xml").getroot()
     bounds=None
     for node in root.iter("node"):
-        if node.attrib.get("text","").strip().casefold()=="calculadora":
-            bounds=node.attrib.get("bounds")
-            if bounds: break
+        label = node.attrib.get("text", "").strip().casefold()
+        description = node.attrib.get("content-desc", "").strip().casefold()
+        if label == "calculadora" or description == "calculadora":
+            bounds = node.attrib.get("bounds")
+            if bounds:
+                break
     if not bounds:
         hierarchy=(args.output_dir/"hierarchy.xml").read_text(encoding="utf-8",errors="replace")
         raise RuntimeError("Não encontrei o item Calculadora na tela inicial.\n"+hierarchy[:8000])
