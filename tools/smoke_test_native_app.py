@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 import argparse
-import re
 import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PACKAGE = "br.com.algorithomus.nativo.test"
@@ -30,57 +28,6 @@ def wait_activity(expected, timeout=30):
             return last
         time.sleep(1)
     raise TimeoutError(f"Activity {expected} não ficou em primeiro plano.\n{last[-5000:]}")
-
-def dump_ui(output_dir, file_name="current-system-ui.xml"):
-    xml_file = output_dir / file_name
-    adb("shell", "uiautomator", "dump", "/sdcard/algorithomus-current-ui.xml", timeout=90)
-    adb("pull", "/sdcard/algorithomus-current-ui.xml", str(xml_file), timeout=45)
-    return ET.parse(xml_file).getroot()
-
-def tap_node(node):
-    bounds = node.attrib.get("bounds", "")
-    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
-    if not match:
-        return False
-    x1, y1, x2, y2 = map(int, match.groups())
-    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
-    return True
-
-def dismiss_immersive_cling(output_dir):
-    """Handle Android's fullscreen hint and transient System UI ANR dialog."""
-    for attempt in range(6):
-        root = dump_ui(output_dir, f"system-ui-attempt-{attempt + 1}.xml")
-        nodes = list(root.iter("node"))
-        labels = [(node, node.attrib.get("text", "").strip().casefold()) for node in nodes]
-
-        # The software-rendered emulator can briefly stall System UI. The
-        # screenshot from the previous run showed the native home underneath
-        # this modal dialog; press Wait and let the system recover.
-        anr = any(label in {"system ui isn't responding", "system ui is not responding"}
-                  for _, label in labels)
-        if anr:
-            wait_node = next((node for node, label in labels if label == "wait"), None)
-            if wait_node is None or not tap_node(wait_node):
-                raise RuntimeError("O Android exibiu o alerta de travamento da System UI, mas o botão Wait não foi encontrado.")
-            time.sleep(8)
-            continue
-
-        got_it = next((node for node, label in labels
-                       if label in {"got it", "entendi", "ok"}), None)
-        if got_it is not None:
-            tap_node(got_it)
-            time.sleep(3)
-            continue
-
-        # No modal system dialog remains. The native launcher can now be
-        # inspected without reading the alert's accessibility tree.
-        return
-
-    root = dump_ui(output_dir, "system-ui-final.xml")
-    remaining = " | ".join(node.attrib.get("text", "").strip()
-                           for node in root.iter("node")
-                           if node.attrib.get("text", "").strip())
-    raise RuntimeError("O Android não liberou a interface após as tentativas de recuperação: " + remaining[:1000])
 
 def wait_original_root(timeout=90):
     deadline = time.time() + timeout
@@ -127,7 +74,9 @@ def main():
     adb("shell", "am", "start", "-W", "-n", component, timeout=60)
     wait_activity("WebAppActivity", 60)
     time.sleep(4)
-    dismiss_immersive_cling(args.output_dir)
+    # Não depender do UIAutomator do Android para validar o app: em emuladores
+    # TCG ele pode falhar ao gerar a árvore XML. O teste usa os marcadores DOM
+    # enviados pela página original ao logcat, que são a verificação funcional.
     root_logs = wait_original_root(90)
 
     before = args.output_dir / "01-original-algorithomus-root.png"
