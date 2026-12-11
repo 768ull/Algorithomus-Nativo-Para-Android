@@ -31,26 +31,56 @@ def wait_activity(expected, timeout=30):
         time.sleep(1)
     raise TimeoutError(f"Activity {expected} não ficou em primeiro plano.\n{last[-5000:]}")
 
+def dump_ui(output_dir, file_name="current-system-ui.xml"):
+    xml_file = output_dir / file_name
+    adb("shell", "uiautomator", "dump", "/sdcard/algorithomus-current-ui.xml", timeout=90)
+    adb("pull", "/sdcard/algorithomus-current-ui.xml", str(xml_file), timeout=45)
+    return ET.parse(xml_file).getroot()
+
+def tap_node(node):
+    bounds = node.attrib.get("bounds", "")
+    match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
+    if not match:
+        return False
+    x1, y1, x2, y2 = map(int, match.groups())
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+    return True
+
 def dismiss_immersive_cling(output_dir):
-    """Dismiss Android's first-use immersive-mode prompt before inspecting app UI."""
-    xml_file = output_dir / "initial-system-ui.xml"
-    for _ in range(5):
-        adb("shell", "uiautomator", "dump", "/sdcard/algorithomus-initial-ui.xml", timeout=60)
-        adb("pull", "/sdcard/algorithomus-initial-ui.xml", str(xml_file))
-        root = ET.parse(xml_file).getroot()
-        for node in root.iter("node"):
-            label = node.attrib.get("text", "").strip().casefold()
-            if label in {"got it", "entendi", "ok"}:
-                bounds = node.attrib.get("bounds", "")
-                match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
-                if match:
-                    x1, y1, x2, y2 = map(int, match.groups())
-                    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
-                    time.sleep(2)
-                    return
-        # No immersive first-use prompt is present; do not tap arbitrary UI.
-        time.sleep(1)
+    """Handle Android's fullscreen hint and transient System UI ANR dialog."""
+    for attempt in range(6):
+        root = dump_ui(output_dir, f"system-ui-attempt-{attempt + 1}.xml")
+        nodes = list(root.iter("node"))
+        labels = [(node, node.attrib.get("text", "").strip().casefold()) for node in nodes]
+
+        # The software-rendered emulator can briefly stall System UI. The
+        # screenshot from the previous run showed the native home underneath
+        # this modal dialog; press Wait and let the system recover.
+        anr = any(label in {"system ui isn't responding", "system ui is not responding"}
+                  for _, label in labels)
+        if anr:
+            wait_node = next((node for node, label in labels if label == "wait"), None)
+            if wait_node is None or not tap_node(wait_node):
+                raise RuntimeError("O Android exibiu o alerta de travamento da System UI, mas o botão Wait não foi encontrado.")
+            time.sleep(8)
+            continue
+
+        got_it = next((node for node, label in labels
+                       if label in {"got it", "entendi", "ok"}), None)
+        if got_it is not None:
+            tap_node(got_it)
+            time.sleep(3)
+            continue
+
+        # No modal system dialog remains. The native launcher can now be
+        # inspected without reading the alert's accessibility tree.
         return
+
+    root = dump_ui(output_dir, "system-ui-final.xml")
+    remaining = " | ".join(node.attrib.get("text", "").strip()
+                           for node in root.iter("node")
+                           if node.attrib.get("text", "").strip())
+    raise RuntimeError("O Android não liberou a interface após as tentativas de recuperação: " + remaining[:1000])
 
 def main():
     parser=argparse.ArgumentParser()
