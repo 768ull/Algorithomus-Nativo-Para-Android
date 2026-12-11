@@ -300,9 +300,25 @@ public final class WebAppActivity extends Activity {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
-            if (isOfficialUrl(uri) && (localMode == LOCAL_MODE_FORCED || !hasValidatedInternet())) {
+            if (!isOfficialUrl(uri)) return null;
+
+            // Dynamic server routes must remain online. The original site uses
+            // these endpoints for calculator checks, diary, messages, and Wi-Fi.
+            // Never let the static asset handler turn an API call into a fake 404.
+            if (isApiRequest(uri)) return null;
+
+            // Prefer the original files bundled in the APK, even while online.
+            // This makes the initial interface deterministic and avoids depending
+            // on the remote homepage/CDN to render the simulator shell.
+            if (hasBundledAsset(uri)) {
                 WebResourceResponse response = assetLoader.shouldInterceptRequest(uri);
                 if (response != null) return response;
+            }
+
+            // A file absent from the package may still be available from the
+            // official server. Use that copy while connected; offline, return a
+            // clear local 404 instead of retrying the same failing URL forever.
+            if (localMode == LOCAL_MODE_FORCED || !hasValidatedInternet()) {
                 return errorResponse();
             }
             return null;
@@ -370,6 +386,24 @@ public final class WebAppActivity extends Activity {
             recoverRenderer(view, detail);
             return true;
         }
+    }
+
+    private boolean isApiRequest(Uri uri) {
+        if (uri == null) return false;
+        String path = uri.getPath();
+        return path != null && ("/api".equals(path) || path.startsWith("/api/"));
+    }
+
+    private boolean hasBundledAsset(Uri uri) {
+        if (uri == null) return false;
+        String path = uri.getPath();
+        if (path == null || path.isEmpty() || "/".equals(path)) {
+            path = "index.html";
+        } else {
+            while (path.startsWith("/")) path = path.substring(1);
+        }
+        if (path.contains("..")) return false;
+        return assetExists(resolveLocalAssetPath(path));
     }
 
     private boolean isOfficialUrl(Uri uri) {
