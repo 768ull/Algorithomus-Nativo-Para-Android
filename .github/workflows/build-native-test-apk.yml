@@ -24,7 +24,7 @@ concurrency:
 jobs:
   build:
     name: Prepare original assets and build native test APK
-    runs-on: macos-15-intel
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - name: Checkout repository
@@ -54,27 +54,6 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-
-      - name: Reuse Android emulator and API 29 system image
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Android/sdk/emulator
-            ~/Library/Android/sdk/platform-tools
-            ~/Library/Android/sdk/system-images/android-29/google_apis/x86_64
-          key: macos-15-intel-android29-sdk-v1
-          restore-keys: |
-            macos-15-intel-android29-sdk-
-
-      - name: Restore reusable Android 10 virtual device
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.android/avd
-            ~/.android/debug.keystore
-          key: macos-15-intel-android29-avd-v1-${{ github.run_id }}
-          restore-keys: |
-            macos-15-intel-android29-avd-v1-
 
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
@@ -125,40 +104,6 @@ jobs:
         run: |
           gradle --no-daemon assembleDebug
           test -s app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Launch accelerated Android 10 virtual device and test entering a WebApp
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 29
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          cores: 2
-          ram-size: 3072M
-          heap-size: 384M
-          emulator-boot-timeout: 300
-          emulator-options: -no-window -gpu host -noaudio -no-boot-anim
-          force-avd-creation: false
-          disable-animations: true
-          script: python3 tools/smoke_test_native_app.py --apk app/build/outputs/apk/debug/app-debug.apk --output-dir build-reports/emulator-smoke
-
-      - name: Save updated Android 10 virtual device for the next build
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.android/avd
-            ~/.android/debug.keystore
-          key: macos-15-intel-android29-avd-v1-${{ github.run_id }}
-
-      - name: Upload Android virtual screenshots and logcat
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Algorithomus-Nativo-Emulator-Smoke
-          path: build-reports/emulator-smoke/
-          if-no-files-found: ignore
-          retention-days: 14
 
       - name: Verify package identity, SDK and APK contents
         shell: bash
@@ -214,6 +159,83 @@ jobs:
             build-reports/apk-badging.txt
           if-no-files-found: error
           retention-days: 30
+
+  test:
+    name: Test WebApp on accelerated Android 10 emulator
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download APK built on Linux
+        uses: actions/download-artifact@v4
+        with:
+          name: Algorithomus-Nativo-Android-Test-0.1.0
+          path: test-artifacts
+
+      - name: Reuse Android emulator and API 29 system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Android/sdk/emulator
+            ~/Library/Android/sdk/platform-tools
+            ~/Library/Android/sdk/system-images/android-29/google_apis/x86_64
+          key: macos-15-intel-android29-sdk-v1
+          restore-keys: |
+            macos-15-intel-android29-sdk-
+
+      - name: Restore reusable Android 10 virtual device
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/avd
+          key: macos-15-intel-android29-avd-v1-${{ github.run_id }}
+          restore-keys: |
+            macos-15-intel-android29-avd-v1-
+
+      - name: Launch accelerated Android 10 virtual device and test entering a WebApp
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          ram-size: 3072M
+          heap-size: 384M
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu host -noaudio -no-boot-anim
+          force-avd-creation: false
+          disable-animations: true
+          script: python3 tools/smoke_test_native_app.py --apk test-artifacts/Algorithomus-Nativo-Android-Test-0.1.0.apk --output-dir build-reports/emulator-smoke
+
+      - name: Save updated Android 10 virtual device for the next build
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/avd
+          key: macos-15-intel-android29-avd-v1-${{ github.run_id }}
+
+      - name: Upload Android virtual screenshots and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Algorithomus-Nativo-Emulator-Smoke
+          path: build-reports/emulator-smoke/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    name: Publish validated native test APK
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download validated APK
+        uses: actions/download-artifact@v4
+        with:
+          name: Algorithomus-Nativo-Android-Test-0.1.0
+          path: .
 
       - name: Publish test APK as a prerelease
         env:
