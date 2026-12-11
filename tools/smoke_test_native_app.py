@@ -99,7 +99,7 @@ def capture_png(path: Path):
         ["adb", "exec-out", "screencap", "-p"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True
     ).stdout
-    if not raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    if not raw.startswith(bytes.fromhex("89504e470d0a1a0a")):
         raise RuntimeError("A captura do Android não é um PNG válido.")
     path.write_bytes(raw)
 
