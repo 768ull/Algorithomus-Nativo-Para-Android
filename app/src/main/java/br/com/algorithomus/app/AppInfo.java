@@ -17,6 +17,12 @@ final class AppInfo {
         this.onlinePath = onlinePath;
     }
 
+    // The original website root is the complete simulated phone. It owns the
+    // lock screen, home pages, navigation, status, recents, notifications and
+    // the nine original iframe-based mini-apps.
+    static final AppInfo ROOT =
+        new AppInfo("__algorithomus_root__", "Algorithomus", "icon.webp", "");
+
     static final List<AppInfo> PAGE_ONE = Collections.unmodifiableList(Arrays.asList(
         new AppInfo("calculadora", "Calculadora", "calculadora.webp", "apps/calculadora/?v=2"),
         new AppInfo("configuracoes", "Configurações", "configuracoes.webp", "apps/configuracoes/?v=10"),
@@ -33,6 +39,7 @@ final class AppInfo {
     ));
 
     static AppInfo find(String id) {
+        if (id == null || id.trim().isEmpty() || ROOT.id.equals(id)) return ROOT;
         for (AppInfo app : PAGE_ONE) if (app.id.equals(id)) return app;
         for (AppInfo app : PAGE_TWO) if (app.id.equals(id)) return app;
         return null;
