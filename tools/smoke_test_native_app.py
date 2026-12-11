@@ -50,6 +50,18 @@ def capture_png(path: Path):
         raise RuntimeError("A captura do Android não é um PNG válido.")
     path.write_bytes(raw)
 
+def save_diagnostics(output_dir: Path):
+    # Registra o estado mesmo quando o teste funcional falha, para que
+    # a captura e o logcat sejam publicados pelo passo always() do workflow.
+    _, logs = adb("logcat", "-d", "-t", "5000", check=False, timeout=45)
+    (output_dir / "logcat-full.txt").write_text(logs, encoding="utf-8")
+    _, activity = adb("shell", "dumpsys", "activity", "activities",
+                      check=False, timeout=30)
+    (output_dir / "activity-state.txt").write_text(activity, encoding="utf-8")
+    _, processes = adb("shell", "ps", "-A", check=False, timeout=30)
+    (output_dir / "processes.txt").write_text(processes, encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apk", required=True, type=Path)
@@ -73,11 +85,23 @@ def main():
 
     adb("shell", "am", "start", "-W", "-n", component, timeout=60)
     wait_activity("WebAppActivity", 60)
-    time.sleep(4)
+    time.sleep(6)
+    # Captura a tela imediatamente, antes da validação funcional. Assim,
+    # mesmo uma falha de carregamento deixa evidência visual no artifact.
+    capture_png(args.output_dir / "00-app-after-launch.png")
+
     # Não depender do UIAutomator do Android para validar o app: em emuladores
     # TCG ele pode falhar ao gerar a árvore XML. O teste usa os marcadores DOM
     # enviados pela página original ao logcat, que são a verificação funcional.
-    root_logs = wait_original_root(90)
+    try:
+        root_logs = wait_original_root(120)
+    except Exception:
+        try:
+            capture_png(args.output_dir / "99-screen-at-root-timeout.png")
+        except Exception as capture_error:
+            (args.output_dir / "screenshot-error.txt").write_text(str(capture_error), encoding="utf-8")
+        save_diagnostics(args.output_dir)
+        raise
 
     before = args.output_dir / "01-original-algorithomus-root.png"
     capture_png(before)
