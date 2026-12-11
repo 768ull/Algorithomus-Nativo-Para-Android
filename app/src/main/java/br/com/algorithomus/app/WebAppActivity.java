@@ -29,6 +29,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.view.Gravity;
 
 import androidx.annotation.NonNull;
 import androidx.webkit.WebViewAssetLoader;
@@ -70,6 +74,14 @@ public final class WebAppActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        try {
+            initializeOriginalRuntime(state);
+        } catch (Throwable error) {
+            showStartupFailure(error);
+        }
+    }
+
+    private void initializeOriginalRuntime(Bundle state) {
         applyImmersiveMode();
 
         String appId = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_APP_ID);
@@ -161,11 +173,11 @@ public final class WebAppActivity extends Activity {
 
     private void recoverRenderer(WebView crashedView, RenderProcessGoneDetail detail) {
         if (crashedView != webView) return;
+        Log.e("AlgorithomusCrash", "O processo do WebView encerrou. didCrash="
+            + detail.didCrash() + " priority=" + detail.rendererPriorityAtExit());
         if (renderRestartAttempts >= 2) {
-            Toast.makeText(this,
-                "O aplicativo interno encontrou um erro repetido ao abrir. Volte e tente novamente.",
-                Toast.LENGTH_LONG).show();
-            finish();
+            showStartupFailure(new IllegalStateException(
+                "O mecanismo WebView encerrou duas vezes seguidas. O aplicativo foi mantido aberto para diagnóstico."));
             return;
         }
 
@@ -188,6 +200,43 @@ public final class WebAppActivity extends Activity {
             Toast.makeText(this, "Reiniciando o aplicativo interno…", Toast.LENGTH_SHORT).show();
             createWebViewAndLoad(restoreUrl);
         }
+    }
+
+    private void showStartupFailure(Throwable error) {
+        Log.e("AlgorithomusCrash", "Falha ao iniciar o Algorithomus", error);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER);
+        panel.setPadding(40, 40, 40, 40);
+        panel.setBackgroundColor(Color.rgb(8, 12, 20));
+
+        TextView title = new TextView(this);
+        title.setText("O Algorithomus encontrou um erro ao abrir.");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(20);
+        title.setGravity(Gravity.CENTER);
+        panel.addView(title);
+
+        TextView detail = new TextView(this);
+        String message = error == null ? "Erro desconhecido"
+            : error.getClass().getSimpleName() + ": " + String.valueOf(error.getMessage());
+        detail.setText(message + "\\n\\nO aplicativo ficou aberto para não voltar sozinho à tela inicial.");
+        detail.setTextColor(Color.LTGRAY);
+        detail.setTextSize(14);
+        detail.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = 24;
+        panel.addView(detail, detailParams);
+
+        Button retry = new Button(this);
+        retry.setText("Tentar abrir novamente");
+        retry.setOnClickListener(view -> recreate());
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        buttonParams.topMargin = 32;
+        panel.addView(retry, buttonParams);
+        setContentView(panel);
     }
 
     private String officialUrl() {
