@@ -17,6 +17,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.MimeTypeMap;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -135,12 +136,26 @@ public final class WebAppActivity extends Activity {
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(created, false);
 
-        created.setWebChromeClient(new WebChromeClient());
+        created.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage message) {
+                Log.i("AlgorithomusRoot", "WEB_CONSOLE " + message.message()
+                    + " -- " + message.sourceId() + ":" + message.lineNumber());
+                return true;
+            }
+
+            @Override
+            public void onProgressChanged(WebView view, int progress) {
+                Log.i("AlgorithomusRoot", "LOAD_PROGRESS " + progress);
+                super.onProgressChanged(view, progress);
+            }
+        });
         created.setWebViewClient(new AppWebViewClient());
         webViewHost.removeAllViews();
         webViewHost.addView(created, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         webView = created;
+        Log.i("AlgorithomusRoot", "LOAD_REQUEST url=" + url + " localMode=" + localMode);
         created.loadUrl(url);
     }
 
@@ -276,6 +291,7 @@ public final class WebAppActivity extends Activity {
     private void switchToLocalCopy(String reason) {
         if (destroyed || webView == null || localMode == LOCAL_MODE_FORCED) return;
         localMode = LOCAL_MODE_FORCED;
+        Log.w("AlgorithomusRoot", "SWITCH_TO_LOCAL reason=" + reason + " url=" + officialUrl());
         Toast.makeText(this, "Usando a cópia local de " + app.name + ".", Toast.LENGTH_SHORT).show();
         webView.loadUrl(officialUrl());
     }
@@ -312,6 +328,9 @@ public final class WebAppActivity extends Activity {
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             super.onReceivedError(view, request, error);
+            Log.e("AlgorithomusRoot", "LOAD_ERROR mainFrame=" + request.isForMainFrame()
+                + " url=" + request.getUrl() + " code=" + error.getErrorCode()
+                + " description=" + error.getDescription());
             if (request.isForMainFrame() && isOfficialUrl(request.getUrl()) && localMode == LOCAL_MODE_NONE) {
                 switchToLocalCopy("network");
             } else if (request.isForMainFrame() && localMode == LOCAL_MODE_FORCED) {
@@ -323,6 +342,8 @@ public final class WebAppActivity extends Activity {
         @Override
         public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
             super.onReceivedHttpError(view, request, response);
+            Log.w("AlgorithomusRoot", "HTTP_ERROR mainFrame=" + request.isForMainFrame()
+                + " url=" + request.getUrl() + " status=" + response.getStatusCode());
             if (request.isForMainFrame() && isOfficialUrl(request.getUrl())
                 && response.getStatusCode() >= 400 && localMode == LOCAL_MODE_NONE) {
                 switchToLocalCopy("http-" + response.getStatusCode());
@@ -330,8 +351,15 @@ public final class WebAppActivity extends Activity {
         }
 
         @Override
+        public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            super.onPageStarted(view, url, favicon);
+            Log.i("AlgorithomusRoot", "PAGE_STARTED url=" + url);
+        }
+
+        @Override
         public void onPageFinished(WebView view, String url) {
             super.onPageFinished(view, url);
+            Log.i("AlgorithomusRoot", "PAGE_FINISHED url=" + url);
             renderRestartAttempts = 0;
             applyImmersiveMode();
             logOriginalRootReadiness(view, url);
