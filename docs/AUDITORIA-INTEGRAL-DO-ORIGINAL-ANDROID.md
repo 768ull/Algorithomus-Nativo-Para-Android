@@ -116,3 +116,20 @@ O Android Back é entregue a `window.Celular.nav.back()` em vez de encerrar a Ac
 O CI passou a verificar a presença de `js/main.js`, `core/navigation.js`, `core/lock.js`, `core/notifications.js`, `core/device.js`, `core/network.js`, e a igualdade entre o número de arquivos `assets/site` extraídos e incluídos no APK. Também verifica que a página raiz ainda carrega ao menos 40 scripts e 15 folhas CSS.
 
 **Isso corrige a substituição visual genérica e restaura a experiência original, mas ainda não é a conversão nativa completa.** A conversão do shell para Views/Activities Android será feita preservando a implementação original como referência e sem apagar os arquivos de origem. Há limites do Android 10+ para controles privilegiados (Wi-Fi, Bluetooth, leitura de notificações e bloqueio do sistema), que devem ser ligados a APIs/painéis reais em vez de simular que o APK tem privilégios de sistema.
+
+
+## Correção da auditoria do repositório anterior
+
+A inspeção do APK `algorithomus_offline_hibrido_assinado.apk` do repositório anterior foi concluída no workflow de auditoria #3. O relatório inicial dizia `rootHtml=false` porque procurava somente `assets/site/index.html`. Esse critério estava errado para aquele APK: ele usa o diretório **`assets/www/`**.
+
+Dados confirmados desse APK anterior:
+
+- SHA-256: `aa2856f63d9816f548b5ae43fe9577c1b02529f622dfb8862e080d0c2c901c53`.
+- ZIP/APK íntegro: 292 entradas, CRC válido, 24.175.718 bytes descompactados.
+- 257 entradas sob `assets/`; a página raiz está em `assets/www/index.html` (26.855 bytes).
+- Inclui todos os nove diretórios `assets/www/apps/*`, com seus HTML, CSS, JS e mídias; inclui `assets/www/js/core/` e os recursos de áudio e imagem.
+- O arquivo `algorithomus_assinado_V1_V2_V3_V4.zip` tem três entradas e contém o mesmo APK híbrido, não quatro APKs distintos. O SHA-256 do ZIP é `f968a0b5dedad846d2484d18009f633eef6ca2d19a50de043840f39b179cb13d`.
+
+A `MainActivity` antiga foi decompilada integralmente. Ela criava um único WebView em tela cheia, carregava `https://algorithomus.com.br/` quando online e servia `assets/www/**` pela mesma origem quando offline. Configurava JavaScript, DOM storage, cookies, reprodução de mídia, bloqueio de zoom/scroll e nudges de pausa/retorno para áudio e iframes. A transição offline era disparada por erro de rede, mas não usava callback de conectividade validada; também permitia file/content access. A implementação 0.2.0 preserva o fluxo raiz original e melhora esses pontos com `WebViewAssetLoader`, validação de internet e `ConnectivityManager.NetworkCallback`.
+
+Portanto, corrijo a conclusão anterior: **o APK antigo já continha a página raiz e o simulador completo sob `assets/www/`**. Não faltava a página raiz; o verificador anterior é que consultava o caminho errado.
