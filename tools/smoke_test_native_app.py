@@ -31,6 +31,27 @@ def wait_activity(expected, timeout=30):
         time.sleep(1)
     raise TimeoutError(f"Activity {expected} não ficou em primeiro plano.\n{last[-5000:]}")
 
+def dismiss_immersive_cling(output_dir):
+    """Dismiss Android's first-use immersive-mode prompt before inspecting app UI."""
+    xml_file = output_dir / "initial-system-ui.xml"
+    for _ in range(5):
+        adb("shell", "uiautomator", "dump", "/sdcard/algorithomus-initial-ui.xml", timeout=60)
+        adb("pull", "/sdcard/algorithomus-initial-ui.xml", str(xml_file))
+        root = ET.parse(xml_file).getroot()
+        for node in root.iter("node"):
+            label = node.attrib.get("text", "").strip().casefold()
+            if label in {"got it", "entendi", "ok"}:
+                bounds = node.attrib.get("bounds", "")
+                match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
+                if match:
+                    x1, y1, x2, y2 = map(int, match.groups())
+                    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+                    time.sleep(2)
+                    return
+        # No immersive first-use prompt is present; do not tap arbitrary UI.
+        time.sleep(1)
+        return
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--apk",required=True,type=Path)
@@ -54,6 +75,7 @@ def main():
     adb("shell", "am", "start", "-W", "-n", component, timeout=60)
     wait_activity("MainActivity",40)
     time.sleep(3)
+    dismiss_immersive_cling(args.output_dir)
 
     before=args.output_dir/"01-native-home.png"
     # Run subprocess in binary mode for the actual screenshot.
