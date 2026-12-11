@@ -132,9 +132,9 @@ jobs:
                   "assets/site/apps/tetris/index.html",
                   "assets/site/apps/cobrinha/index.html",
                   "assets/site/apps/sem-nome/index.html",
-                  "media-index.json",
-                  "config/resource-manifest.json",
-                  "offline/index.html",
+                  "assets/media-index.json",
+                  "assets/config/resource-manifest.json",
+                  "assets/offline/index.html",
               ]
               missing = [item for item in required if item not in names]
               if missing:
