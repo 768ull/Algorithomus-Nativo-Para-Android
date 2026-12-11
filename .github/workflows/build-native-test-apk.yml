@@ -117,7 +117,7 @@ jobs:
           grep -q "package: name='br.com.algorithomus.nativo.test'" build-reports/apk-badging.txt
           "$APKSIGNER" verify --verbose "$APK"
           python3 - <<'PY'
-          import zipfile, json, re
+          import zipfile, json
           apk = "app/build/outputs/apk/debug/app-debug.apk"
           preparation = json.load(open("build-reports/native-asset-preparation.json", encoding="utf-8"))
           with zipfile.ZipFile(apk) as z:
@@ -156,8 +156,9 @@ jobs:
               if not any(n.startswith("assets/media/") for n in names):
                   raise SystemExit("A biblioteca de mídia original não foi empacotada.")
               root = z.read("assets/site/index.html").decode("utf-8", errors="replace")
-              script_tags = len(re.findall(r"<script\\b[^>]*\\bsrc=", root, flags=re.I))
-              stylesheet_links = len(re.findall(r"<link\\b(?=[^>]*rel=[\\\"']stylesheet[\\\"'])", root, flags=re.I))
+              lower_root = root.lower()
+              script_tags = lower_root.count("<script")
+              stylesheet_links = lower_root.count('rel="stylesheet"') + lower_root.count("rel='stylesheet'")
               if script_tags < 40 or stylesheet_links < 15:
                   raise SystemExit(
                       f"Entrada raiz incompleta: {script_tags} scripts, {stylesheet_links} folhas CSS."
