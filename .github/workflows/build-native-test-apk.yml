@@ -141,7 +141,7 @@ jobs:
                   raise SystemExit("Arquivos obrigatórios ausentes no APK: " + ", ".join(missing))
               if "classes.dex" not in names:
                   raise SystemExit("classes.dex ausente.")
-              if not any(n.startswith("media/") for n in names):
+              if not any(n.startswith("assets/media/") for n in names):
                   raise SystemExit("A biblioteca de mídia original não foi empacotada.")
               print(f"APK validado: {len(names)} entradas; página principal, nove WebApps, manifestos, fallback e biblioteca de mídia incluídos.")
           PY
