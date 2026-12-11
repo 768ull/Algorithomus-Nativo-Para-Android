@@ -61,8 +61,12 @@ def main():
     if not args.apk.is_file(): raise FileNotFoundError(args.apk)
 
     adb("wait-for-device",timeout=120)
-    adb("install","-r",str(args.apk),timeout=180)
     adb("shell","am","force-stop",PACKAGE,check=False)
+    # The macOS emulator snapshot is reused, but builds may have different
+    # debug-signing keys. Uninstall the previous test APK before installing
+    # the freshly built APK so stale data/signatures never block the smoke test.
+    adb("uninstall",PACKAGE,check=False,timeout=60)
+    adb("install","-r",str(args.apk),timeout=180)
     adb("logcat","-c")
     # The APK applicationId is intentionally different from the Android namespace.
     # Resolve and launch the declared launcher Activity instead of assuming
