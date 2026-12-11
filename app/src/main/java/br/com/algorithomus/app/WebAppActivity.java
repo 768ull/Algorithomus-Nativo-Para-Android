@@ -253,10 +253,10 @@ public final class WebAppActivity extends Activity {
         String script =
             "(function(){" +
             "var q=function(s){return !!document.querySelector(s)};" +
-            "return 'stage='+q('.stage')+';device='+q('#device')+" +
-            "';screen='+q('#screen')+';lock='+q('#lock')+" +
-            "';home='+q('#home')+';recents='+q('#recents')+" +
-            "';iframes='+document.querySelectorAll('iframe').length;" +
+            "return ['stage='+q('.stage'),'device='+q('#device')," +
+            "'screen='+q('#screen'),'lock='+q('#lock')," +
+            "'home='+q('#home'),'recents='+q('#recents')," +
+            "'iframes='+document.querySelectorAll('iframe').length].join(';');" +
             "})()";
         view.evaluateJavascript(script, value ->
             Log.i("AlgorithomusRoot", "DOM " + (value == null ? "unavailable" : value)));
