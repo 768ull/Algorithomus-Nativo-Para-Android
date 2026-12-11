@@ -161,9 +161,9 @@ jobs:
           retention-days: 30
 
   test:
-    name: Test WebApp on accelerated Android 10 emulator
+    name: Test WebApp on Android 10 emulator (software fallback)
     needs: build
-    runs-on: macos-15-intel
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Checkout repository
@@ -175,27 +175,12 @@ jobs:
           name: Algorithomus-Nativo-Android-Test-0.1.0
           path: test-artifacts
 
-      - name: Reuse Android emulator and API 29 system image
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Android/sdk/emulator
-            ~/Library/Android/sdk/platform-tools
-            ~/Library/Android/sdk/system-images/android-29/google_apis/x86_64
-          key: macos-15-intel-android29-sdk-v1
-          restore-keys: |
-            macos-15-intel-android29-sdk-
-
-      - name: Restore reusable Android 10 virtual device
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.android/avd
-          key: macos-15-intel-android29-avd-v1-${{ github.run_id }}
-          restore-keys: |
-            macos-15-intel-android29-avd-v1-
-
-      - name: Launch accelerated Android 10 virtual device and test entering a WebApp
+      - name: Launch Android 10 virtual device and test entering a WebApp
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub Linux runners may not expose /dev/kvm. Explicitly enable
+          # the emulator's TCG software fallback instead of failing at launch.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 29
           target: google_apis
@@ -204,18 +189,12 @@ jobs:
           cores: 2
           ram-size: 3072M
           heap-size: 384M
-          emulator-boot-timeout: 300
-          emulator-options: -no-window -gpu host -noaudio -no-boot-anim
-          force-avd-creation: false
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+          force-avd-creation: true
+          disable-linux-hw-accel: auto
           disable-animations: true
           script: python3 tools/smoke_test_native_app.py --apk test-artifacts/Algorithomus-Nativo-Android-Test-0.1.0.apk --output-dir build-reports/emulator-smoke
-
-      - name: Save updated Android 10 virtual device for the next build
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.android/avd
-          key: macos-15-intel-android29-avd-v1-${{ github.run_id }}
 
       - name: Upload Android virtual screenshots and logcat
         if: always()
