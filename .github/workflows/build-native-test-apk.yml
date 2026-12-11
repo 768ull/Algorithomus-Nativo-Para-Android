@@ -7,6 +7,7 @@ on:
       - "app/**"
       - "tools/prepare_native_test_assets.py"
       - "tools/smoke_test_native_app.py"
+      - "tools/configure_test_emulator.sh"
       - "docs/**"
       - ".github/workflows/build-native-test-apk.yml"
       - "settings.gradle.kts"
@@ -187,8 +188,8 @@ jobs:
           arch: x86_64
           profile: pixel_2
           cores: 2
-          ram-size: 3072M
-          heap-size: 384M
+          ram-size: 2048M
+          heap-size: 256M
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
           force-avd-creation: true
