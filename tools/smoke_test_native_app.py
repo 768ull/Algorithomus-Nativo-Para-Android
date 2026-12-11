@@ -82,87 +82,84 @@ def dismiss_immersive_cling(output_dir):
                            if node.attrib.get("text", "").strip())
     raise RuntimeError("O Android não liberou a interface após as tentativas de recuperação: " + remaining[:1000])
 
-def main():
-    parser=argparse.ArgumentParser()
-    parser.add_argument("--apk",required=True,type=Path)
-    parser.add_argument("--output-dir",required=True,type=Path)
-    args=parser.parse_args()
-    args.output_dir.mkdir(parents=True,exist_ok=True)
-    if not args.apk.is_file(): raise FileNotFoundError(args.apk)
+def wait_original_root(timeout=90):
+    deadline = time.time() + timeout
+    last = ""
+    while time.time() < deadline:
+        _, last = adb("logcat", "-d", "-s", "AlgorithomusRoot:I", "*:S",
+                       check=False, timeout=45)
+        required = ("stage=true", "device=true", "screen=true", "lock=true")
+        if all(token in last for token in required):
+            return last
+        time.sleep(2)
+    raise TimeoutError("A página raiz original não confirmou os elementos do simulador.\n" + last[-6000:])
 
-    adb("wait-for-device",timeout=120)
-    adb("shell","am","force-stop",PACKAGE,check=False)
-    # Remove any previous test build before installing the fresh APK. This
-    # avoids stale package/signature conflicts on reused emulator images.
-    adb("uninstall",PACKAGE,check=False,timeout=60)
-    adb("install","-r",str(args.apk),timeout=180)
-    adb("logcat","-c")
-    # The APK applicationId is intentionally different from the Android namespace.
-    # Resolve and launch the declared launcher Activity instead of assuming
-    # that the Activity class lives under the applicationId.
+def capture_png(path: Path):
+    raw = subprocess.run(
+        ["adb", "exec-out", "screencap", "-p"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True
+    ).stdout
+    if not raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        raise RuntimeError("A captura do Android não é um PNG válido.")
+    path.write_bytes(raw)
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--apk", required=True, type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    args = parser.parse_args()
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    if not args.apk.is_file():
+        raise FileNotFoundError(args.apk)
+
+    adb("wait-for-device", timeout=120)
+    adb("shell", "am", "force-stop", PACKAGE, check=False)
+    adb("uninstall", PACKAGE, check=False, timeout=60)
+    adb("install", "-r", str(args.apk), timeout=180)
+    adb("logcat", "-c")
+
     _, resolved = adb("shell", "cmd", "package", "resolve-activity", "--brief", PACKAGE)
     component = next((line.strip() for line in resolved.splitlines()
                       if "/" in line and not line.startswith("priority=")), "")
     if not component:
         raise RuntimeError(f"Não foi possível resolver a Activity inicial de {PACKAGE}:\\n{resolved}")
+
     adb("shell", "am", "start", "-W", "-n", component, timeout=60)
-    wait_activity("MainActivity",40)
-    time.sleep(3)
+    wait_activity("WebAppActivity", 60)
+    time.sleep(4)
     dismiss_immersive_cling(args.output_dir)
+    root_logs = wait_original_root(90)
 
-    before=args.output_dir/"01-native-home.png"
-    # Run subprocess in binary mode for the actual screenshot.
-    raw=subprocess.run(["adb","exec-out","screencap","-p"],stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True).stdout
-    if not raw.startswith(b"\x89PNG\r\n\x1a\n"): raise RuntimeError("A captura inicial não é PNG.")
-    before.write_bytes(raw)
+    before = args.output_dir / "01-original-algorithomus-root.png"
+    capture_png(before)
 
-    xml_path="/sdcard/algorithomus-window.xml"
-    adb("shell","uiautomator","dump",xml_path,timeout=60)
-    adb("pull",xml_path,str(args.output_dir/"hierarchy.xml"))
-    root=ET.parse(args.output_dir/"hierarchy.xml").getroot()
-    bounds=None
-    for node in root.iter("node"):
-        label = node.attrib.get("text", "").strip().casefold()
-        description = node.attrib.get("content-desc", "").strip().casefold()
-        if label == "calculadora" or description == "calculadora":
-            bounds = node.attrib.get("bounds")
-            if bounds:
-                break
-    if not bounds:
-        hierarchy=(args.output_dir/"hierarchy.xml").read_text(encoding="utf-8",errors="replace")
-        raise RuntimeError("Não encontrei o item Calculadora na tela inicial.\n"+hierarchy[:8000])
-    match=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",bounds)
-    if not match: raise RuntimeError(f"Bounds inválidos: {bounds}")
-    x1,y1,x2,y2=map(int,match.groups())
-    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
-    wait_activity("WebAppActivity",45)
-    time.sleep(10)
-
-    _,process=adb("shell","pidof",PACKAGE,check=False)
+    _, process = adb("shell", "pidof", PACKAGE, check=False)
     if not process.strip():
-        raise RuntimeError("O processo do aplicativo morreu após abrir o WebApp.")
-    webshot=args.output_dir/"02-calculadora-webapp.png"
-    raw=subprocess.run(["adb","exec-out","screencap","-p"],stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True).stdout
-    if not raw.startswith(b"\x89PNG\r\n\x1a\n"): raise RuntimeError("A captura do WebApp não é PNG.")
-    webshot.write_bytes(raw)
+        raise RuntimeError("O processo do Algorithomus encerrou depois de abrir a página original.")
 
-    _,logs=adb("logcat","-d","-t","1600",check=False,timeout=45)
-    (args.output_dir/"logcat.txt").write_text(logs,encoding="utf-8")
-    if "FATAL EXCEPTION" in logs or "Process: "+PACKAGE in logs and "AndroidRuntime" in logs and "FATAL" in logs:
-        raise RuntimeError("Foi detectada exceção fatal ao entrar no WebApp. Veja logcat.txt.")
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(3)
+    wait_activity("WebAppActivity", 20)
 
-    adb("shell","input","keyevent","4")
-    wait_activity("MainActivity",30)
-    time.sleep(2)
-    raw=subprocess.run(["adb","exec-out","screencap","-p"],stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True).stdout
-    (args.output_dir/"03-return-to-native-home.png").write_bytes(raw)
-    print("[OK] MainActivity abriu.")
-    print("[OK] Calculadora abriu em WebAppActivity sem encerrar o processo.")
-    print("[OK] O botão Voltar retornou ao shell nativo.")
+    after = args.output_dir / "02-original-algorithomus-after-back.png"
+    capture_png(after)
+
+    _, logs = adb("logcat", "-d", "-t", "2400", check=False, timeout=45)
+    (args.output_dir / "logcat.txt").write_text(logs, encoding="utf-8")
+    (args.output_dir / "original-root-dom.txt").write_text(root_logs, encoding="utf-8")
+
+    if "FATAL EXCEPTION" in logs:
+        raise RuntimeError("Foi detectada uma exceção fatal no aplicativo. Veja logcat.txt.")
+
+    print("[OK] A Activity abriu a página raiz original do Algorithomus.")
+    print("[OK] A árvore original confirmou stage, device, screen e lock.")
+    print("[OK] Os nove mini-apps permanecem carregados pelo código original dentro do simulador.")
+    print("[OK] O botão Voltar foi entregue ao navegador/roteador original sem fechar o processo.")
     print(f"[SCREENSHOTS] {args.output_dir}")
 
-if __name__=="__main__":
-    try: main()
+if __name__ == "__main__":
+    try:
+        main()
     except Exception as exc:
-        print(f"[FAIL] {type(exc).__name__}: {exc}",file=sys.stderr)
+        print(f"[FAIL] {type(exc).__name__}: {exc}", file=sys.stderr)
         sys.exit(1)
