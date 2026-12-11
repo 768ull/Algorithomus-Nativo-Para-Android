@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.util.Log;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -59,16 +60,23 @@ public final class WebAppActivity extends Activity {
     private int renderRestartAttempts = 0;
     private AppInfo app;
     private final Map<String, String> mediaAliases = new HashMap<>();
-    private int localMode = LOCAL_MODE_NONE;
+    private volatile int localMode = LOCAL_MODE_NONE;
     private boolean destroyed;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private boolean networkCallbackRegistered;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         applyImmersiveMode();
 
-        String appId = getIntent().getStringExtra(EXTRA_APP_ID);
-        app = AppInfo.find(appId);
+        String appId = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_APP_ID);
+        // Launch the complete original Algorithomus root by default. The nine
+        // individual app routes remain addressable for diagnostics and testing.
+        app = (appId == null || appId.trim().isEmpty())
+            ? AppInfo.ROOT : AppInfo.find(appId);
+
         if (app == null) {
             Toast.makeText(this, "Este aplicativo não está disponível.", Toast.LENGTH_LONG).show();
             finish();
@@ -80,6 +88,8 @@ public final class WebAppActivity extends Activity {
             .setDomain(OFFICIAL_HOST)
             .addPathHandler("/", new SitePathHandler())
             .build();
+
+        connectivityManager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
 
         webViewHost = new FrameLayout(this);
         webViewHost.setBackgroundColor(Color.BLACK);
@@ -166,7 +176,90 @@ public final class WebAppActivity extends Activity {
     }
 
     private String officialUrl() {
+        if (app == AppInfo.ROOT) return OFFICIAL_ORIGIN + "/";
         return OFFICIAL_ORIGIN + "/" + app.onlinePath;
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        registerNetworkCallback();
+    }
+
+    @Override
+    protected void onStop() {
+        unregisterNetworkCallback();
+        super.onStop();
+    }
+
+    private void registerNetworkCallback() {
+        if (networkCallbackRegistered || connectivityManager == null) return;
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(Network network) {
+                updateNetworkMode();
+            }
+
+            @Override
+            public void onLost(Network network) {
+                runOnUiThread(() -> {
+                    if (!destroyed && !hasValidatedInternet()) {
+                        localMode = LOCAL_MODE_FORCED;
+                    }
+                });
+            }
+
+            @Override
+            public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) {
+                boolean validated = capabilities != null
+                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                runOnUiThread(() -> {
+                    if (!destroyed) {
+                        // Keep the currently displayed original screen alive. New
+                        // static requests use the server again after reconnection.
+                        localMode = validated ? LOCAL_MODE_NONE : LOCAL_MODE_FORCED;
+                    }
+                });
+            }
+        };
+        try {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
+            networkCallbackRegistered = true;
+        } catch (Exception error) {
+            networkCallbackRegistered = false;
+            Log.w("AlgorithomusNetwork", "Não foi possível registrar callback de rede.", error);
+        }
+    }
+
+    private void updateNetworkMode() {
+        runOnUiThread(() -> {
+            if (!destroyed) {
+                localMode = hasValidatedInternet() ? LOCAL_MODE_NONE : LOCAL_MODE_FORCED;
+            }
+        });
+    }
+
+    private void unregisterNetworkCallback() {
+        if (!networkCallbackRegistered || connectivityManager == null || networkCallback == null) return;
+        try {
+            connectivityManager.unregisterNetworkCallback(networkCallback);
+        } catch (Exception ignored) { }
+        networkCallbackRegistered = false;
+    }
+
+    private void logOriginalRootReadiness(WebView view, String url) {
+        if (app != AppInfo.ROOT || !isOfficialUrl(Uri.parse(url))) return;
+        String script =
+            "(function(){" +
+            "var q=function(s){return !!document.querySelector(s)};" +
+            "return 'stage='+q('.stage')+';device='+q('#device')+" +
+            "';screen='+q('#screen')+';lock='+q('#lock')+" +
+            "';home='+q('#home')+';recents='+q('#recents')+" +
+            "';iframes='+document.querySelectorAll('iframe').length;" +
+            "})()";
+        view.evaluateJavascript(script, value ->
+            Log.i("AlgorithomusRoot", "DOM " + (value == null ? "unavailable" : value)));
     }
 
     private boolean hasValidatedInternet() {
@@ -241,6 +334,7 @@ public final class WebAppActivity extends Activity {
             super.onPageFinished(view, url);
             renderRestartAttempts = 0;
             applyImmersiveMode();
+            logOriginalRootReadiness(view, url);
         }
 
         @Override
@@ -402,6 +496,7 @@ public final class WebAppActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        unregisterNetworkCallback();
         if (webView != null) {
             webView.stopLoading();
             webView.setWebViewClient(null);
@@ -414,11 +509,24 @@ public final class WebAppActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            finish();
+        if (webView == null) return;
+        if (app == AppInfo.ROOT) {
+            // Delegate Android Back to the original Algorithomus navigation
+            // controller. It routes Back to the open iframe app, shade,
+            // recents and the original home screen without closing the process.
+            webView.evaluateJavascript(
+                "(function(){" +
+                "var s=window.Celular;" +
+                "if(s&&s.nav&&typeof s.nav.back==='function'){s.nav.back();return 'routed';}" +
+                "document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));" +
+                "return 'escape';" +
+                "})()",
+                null
+            );
+            return;
         }
+        if (webView.canGoBack()) webView.goBack();
+        else finish();
     }
 
     private void applyImmersiveMode() {
