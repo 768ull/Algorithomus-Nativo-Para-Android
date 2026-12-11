@@ -167,16 +167,16 @@ jobs:
                   f"{stylesheet_links} folhas CSS e os nove mini-apps preservados."
               )
           PY
-          cp "$APK" "Algorithomus-Nativo-Android-Test-0.2.0.apk"
-          sha256sum "Algorithomus-Nativo-Android-Test-0.2.0.apk" > "Algorithomus-Nativo-Android-Test-0.2.0.apk.sha256"
+          cp "$APK" "Algorithomus-Nativo-Android-Test-0.2.1.apk"
+          sha256sum "Algorithomus-Nativo-Android-Test-0.2.1.apk" > "Algorithomus-Nativo-Android-Test-0.2.1.apk.sha256"
 
       - name: Upload first test APK and preparation report
         uses: actions/upload-artifact@v4
         with:
-          name: Algorithomus-Nativo-Android-Test-0.2.0
+          name: Algorithomus-Nativo-Android-Test-0.2.1
           path: |
-            Algorithomus-Nativo-Android-Test-0.2.0.apk
-            Algorithomus-Nativo-Android-Test-0.2.0.apk.sha256
+            Algorithomus-Nativo-Android-Test-0.2.1.apk
+            Algorithomus-Nativo-Android-Test-0.2.1.apk.sha256
             build-reports/native-asset-preparation.json
             build-reports/apk-badging.txt
           if-no-files-found: error
@@ -190,7 +190,7 @@ jobs:
       - name: Download validated APK
         uses: actions/download-artifact@v4
         with:
-          name: Algorithomus-Nativo-Android-Test-0.2.0
+          name: Algorithomus-Nativo-Android-Test-0.2.1
           path: .
 
       - name: Publish test APK as a prerelease
@@ -198,15 +198,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="Nativo-Android-Test-0.2.0"
-          NOTES="APK 0.2.0 de compatibilidade com o simulador original Algorithomus.\n\n- Abre a página raiz original assets/site/index.html; o HTML, CSS e JavaScript originais executam sem serem substituídos por uma home genérica.\n- Preserva os nove mini-apps originais e a navegação original dentro do simulador.\n- Usa WebViewAssetLoader no mesmo domínio oficial para fallback local, e acompanha conectividade Android para alternar recursos novos sem fechar a tela.\n- Tenta abrir cada WebApp no servidor oficial e usa a cópia local no mesmo domínio/origem quando a rede ou o servidor falhar.\n- Identificador separado: br.com.algorithomus.nativo.test. Compatibilidade com Android 10 (API 29) ou superior.\n- Base de compatibilidade original; não declarar como conversão nativa completa. Ainda precisa de validação em telefone físico.\n\nEste é um baseline de compatibilidade fiel ao runtime web original, não a conversão nativa completa do shell. O inventário de mídia offline ainda contém itens ausentes (HTTP 404) que exigem reconciliação."
+          TAG="Nativo-Android-Test-0.2.1"
+          NOTES="APK 0.2.1 de compatibilidade com o simulador original Algorithomus.\n\n- Abre a página raiz original assets/site/index.html; o HTML, CSS e JavaScript originais executam sem serem substituídos por uma home genérica.\n- Preserva os nove mini-apps originais e a navegação original dentro do simulador.\n- Usa WebViewAssetLoader no mesmo domínio oficial para fallback local, e acompanha conectividade Android para alternar recursos novos sem fechar a tela.\n- Tenta abrir cada WebApp no servidor oficial e usa a cópia local no mesmo domínio/origem quando a rede ou o servidor falhar.\n- Identificador separado: br.com.algorithomus.nativo.test. Compatibilidade com Android 10 (API 29) ou superior.\n- Base de compatibilidade original; não declarar como conversão nativa completa. Ainda precisa de validação em telefone físico.\n\nEste é um baseline de compatibilidade fiel ao runtime web original, não a conversão nativa completa do shell. O inventário de mídia offline ainda contém itens ausentes (HTTP 404) que exigem reconciliação."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "Algorithomus-Nativo-Android-Test-0.2.0.apk" "Algorithomus-Nativo-Android-Test-0.2.0.apk.sha256" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Algorithomus Nativo para Android — Teste 0.2.0" --notes "$NOTES"
+            gh release upload "$TAG" "Algorithomus-Nativo-Android-Test-0.2.1.apk" "Algorithomus-Nativo-Android-Test-0.2.1.apk.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Algorithomus Nativo para Android — Teste 0.2.1" --notes "$NOTES"
           else
-            gh release create "$TAG" "Algorithomus-Nativo-Android-Test-0.2.0.apk" "Algorithomus-Nativo-Android-Test-0.2.0.apk.sha256" \
+            gh release create "$TAG" "Algorithomus-Nativo-Android-Test-0.2.1.apk" "Algorithomus-Nativo-Android-Test-0.2.1.apk.sha256" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Algorithomus para Android — Compatibilidade Original 0.2.0" \
+              --title "Algorithomus para Android — Compatibilidade Original 0.2.1" \
               --notes "$NOTES" \
               --prerelease \
               --target "${{ github.sha }}"
