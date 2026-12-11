@@ -204,6 +204,17 @@ public final class WebAppActivity extends Activity {
 
     private void showStartupFailure(Throwable error) {
         Log.e("AlgorithomusCrash", "Falha ao iniciar o Algorithomus", error);
+        if (webView != null) {
+            try {
+                webView.stopLoading();
+                webView.setWebViewClient(null);
+                webView.setWebChromeClient(null);
+                webView.destroy();
+            } catch (Exception cleanupError) {
+                Log.w("AlgorithomusCrash", "Falha ao liberar o WebView depois do erro.", cleanupError);
+            }
+            webView = null;
+        }
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setGravity(Gravity.CENTER);
