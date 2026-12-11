@@ -264,6 +264,7 @@ public final class MainActivity extends Activity {
             tile.setBackground(rounded(0x64192334, 0x465D7797, dp(18)));
             tile.setClickable(true);
             tile.setFocusable(true);
+            tile.setContentDescription(app.name);
             tile.setElevation(dp(2));
             tile.setOnClickListener(v -> openApp(app));
 
