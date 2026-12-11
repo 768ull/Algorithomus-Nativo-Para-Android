@@ -24,7 +24,7 @@ concurrency:
 jobs:
   build:
     name: Prepare original assets and build native test APK
-    runs-on: ubuntu-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - name: Checkout repository
@@ -54,6 +54,27 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Reuse Android emulator and API 29 system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Android/sdk/emulator
+            ~/Library/Android/sdk/platform-tools
+            ~/Library/Android/sdk/system-images/android-29/google_apis/x86_64
+          key: macos-15-intel-android29-sdk-v1
+          restore-keys: |
+            macos-15-intel-android29-sdk-
+
+      - name: Restore reusable Android 10 virtual device
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/debug.keystore
+          key: macos-15-intel-android29-avd-v1-${{ github.run_id }}
+          restore-keys: |
+            macos-15-intel-android29-avd-v1-
 
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
@@ -102,15 +123,11 @@ jobs:
 
       - name: Build the first native test APK
         run: |
-          gradle --no-daemon clean assembleDebug
+          gradle --no-daemon assembleDebug
           test -s app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Launch Android virtual device and test entering a WebApp
+      - name: Launch accelerated Android 10 virtual device and test entering a WebApp
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          # GitHub-hosted Linux runners may not expose KVM. The emulator
-          # otherwise exits immediately when the action falls back to -accel off.
-          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 29
           target: google_apis
@@ -119,10 +136,20 @@ jobs:
           cores: 2
           ram-size: 3072M
           heap-size: 384M
-          emulator-boot-timeout: 1200
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu host -noaudio -no-boot-anim
+          force-avd-creation: false
           disable-animations: true
           script: python3 tools/smoke_test_native_app.py --apk app/build/outputs/apk/debug/app-debug.apk --output-dir build-reports/emulator-smoke
+
+      - name: Save updated Android 10 virtual device for the next build
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/debug.keystore
+          key: macos-15-intel-android29-avd-v1-${{ github.run_id }}
 
       - name: Upload Android virtual screenshots and logcat
         if: always()
