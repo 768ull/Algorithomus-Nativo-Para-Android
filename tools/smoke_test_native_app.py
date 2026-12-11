@@ -39,7 +39,7 @@ def dump_ui(output_dir, file_name="current-system-ui.xml"):
 
 def tap_node(node):
     bounds = node.attrib.get("bounds", "")
-    match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
     if not match:
         return False
     x1, y1, x2, y2 = map(int, match.groups())
