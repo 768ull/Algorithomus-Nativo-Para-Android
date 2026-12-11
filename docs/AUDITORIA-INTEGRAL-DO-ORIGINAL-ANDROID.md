@@ -105,3 +105,14 @@ O APK 0.1.0 atual implementa uma home genérica nativa e nove rotas WebView sepa
 ## Estado desta auditoria
 
 Esta é uma auditoria estrutural e estática do pacote APK-base, das árvores HTML/CSS/JS e do código Android decompilado que estava disponível na release pública do repositório nativo. O inventário de arquivos e hashes foi gerado para permitir conferência individual. A auditoria adicional do APK offline e do pacote V1–V4 no repositório privado anterior foi iniciada em `.github/workflows/audit-android-packages.yml`; os resultados dessa execução ainda precisam ser incorporados antes de declarar a comparação dos APKs antigos concluída.
+
+
+## Revisão 0.2.0 — restauração do ponto de entrada original
+
+O launcher genérico foi desativado como ponto de entrada. `MainActivity` agora direciona para `AppInfo.ROOT`, que abre `https://algorithomus.com.br/` (ou a cópia local no mesmo domínio) por meio do `WebViewAssetLoader`. Isso permite que o código original da página raiz inicialize seu próprio aparelho simulado e crie/navegue entre os nove mini-apps como no projeto original.
+
+O Android Back é entregue a `window.Celular.nav.back()` em vez de encerrar a Activity. A camada Android monitora `ConnectivityManager.registerDefaultNetworkCallback`: quando a internet validada some, novas requisições do domínio oficial usam os assets locais; quando volta, as novas requisições podem usar novamente o servidor, sem reiniciar a página atual.
+
+O CI passou a verificar a presença de `js/main.js`, `core/navigation.js`, `core/lock.js`, `core/notifications.js`, `core/device.js`, `core/network.js`, e a igualdade entre o número de arquivos `assets/site` extraídos e incluídos no APK. Também verifica que a página raiz ainda carrega ao menos 40 scripts e 15 folhas CSS.
+
+**Isso corrige a substituição visual genérica e restaura a experiência original, mas ainda não é a conversão nativa completa.** A conversão do shell para Views/Activities Android será feita preservando a implementação original como referência e sem apagar os arquivos de origem. Há limites do Android 10+ para controles privilegiados (Wi-Fi, Bluetooth, leitura de notificações e bloqueio do sistema), que devem ser ligados a APIs/painéis reais em vez de simular que o APK tem privilégios de sistema.
